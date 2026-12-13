@@ -122,6 +122,18 @@ def ref_str(bi, ch, v1, v2):
     return f"{BOOKS[bi]} {ch}:{v1}{'-' + str(v2) if v2 else ''} (KJV)"
 
 
+def give_up(msg):
+    """Stay quiet on early tries; fail (so GitHub emails Francisca) only on the last try of the day or a manual run."""
+    print(msg)
+    hour = datetime.datetime.now(ZoneInfo("America/Chicago")).hour
+    manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    if manual or hour >= 15:
+        print("Last try for today: please add today's verse on the website.")
+        return 1
+    print("Will try again in about 2 hours.")
+    return 0
+
+
 def main():
     dry = os.environ.get("DRY_RUN") == "1"
     day = datetime.datetime.now(ZoneInfo("America/Chicago")).date()
@@ -150,11 +162,9 @@ def main():
 
     refs = {r[0] for r in found.values()}
     if not refs:
-        print("No source has today's memory verse yet. Not publishing.")
-        return 1
+        return give_up("No source has today's memory verse yet. Not publishing.")
     if len(refs) > 1:
-        print("Sources disagree on the reference. Not publishing:", {s: ref_str(*r[0]) for s, r in found.items()})
-        return 1
+        return give_up("Sources disagree on the reference. Not publishing: " + str({s: ref_str(*r[0]) for s, r in found.items()}))
     ref = refs.pop()
     if len(found) < 2:
         print(f"Only one source ({list(found)[0]}) had today's verse; publishing it.")

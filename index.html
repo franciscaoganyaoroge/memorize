@@ -410,8 +410,7 @@ async function loadFeed(){
   for(const u of [`https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/${FEED}?t=${Date.now()}`, `${FEED}?t=${Date.now()}`]){
     try{ const r=await fetch(u,{cache:"no-store"}); if(r.ok){ feed=await r.json(); break; } }catch(e){}
   }
-  if(!feed) return;
-  if(!Array.isArray(feed)) return;
+  if(!feed || !Array.isArray(feed)) return;
   let added=null, changed=false;
   const extras = (v,f)=>{ for(const k of ["topic","read","readRef","byear"]){ if(f[k]!==undefined && JSON.stringify(v[k])!==JSON.stringify(f[k])){ v[k]=f[k]; changed=true; } } };
   feedByDay = {}; for(const f of feed){ if(f && f.d) feedByDay[f.d]=f; }
@@ -678,6 +677,67 @@ async function unshareExtra(btn){
   catch(e){ msg.textContent="Couldn't remove it. Try again."; btn.disabled=false; }
 }
 function renderShareBox(){ const el=document.getElementById("shareBoxWrap"); if(el && cur) el.innerHTML=shareBoxHTML(cur); }
+
+
+/* ---------- backup: if GitHub hasn't published today's verse, look it up from the page itself ---------- */
+// Uses openheavens.com.ng's public Blogger feed (JSONP, so it works from any browser). Only the reference
+// is taken from there; the words come from the KJV built into this site.
+const FALLBACK_FEED = "https://www.openheavens.com.ng/feeds/posts/default?alt=json-in-script&max-results=12&callback=";
+function jsonp(url, ms=12000){
+  return new Promise((res,rej)=>{
+    const cb="ohcb"+Date.now().toString(36)+Math.floor(Math.random()*1e4); const sc=document.createElement("script");
+    const t=setTimeout(()=>{ cleanup(); rej(new Error("timeout")); }, ms);
+    function cleanup(){ clearTimeout(t); try{ delete window[cb]; }catch(e){ window[cb]=undefined; } sc.remove(); }
+    window[cb]=d=>{ cleanup(); res(d); }; sc.onerror=()=>{ cleanup(); rej(new Error("load")); };
+    sc.src=url+cb; document.head.appendChild(sc);
+  });
+}
+const ALT_BOOKS={"psalms":"psalm","song of songs":"song of solomon","revelations":"revelation"};
+function findMemoriseRef(html){
+  const div=document.createElement("div"); div.innerHTML=html; const t=(div.textContent||"").replace(/\s+/g," ");
+  const m=t.match(/MEMORI[SZ]E\s*[:\-–]?(.{0,400})/i); if(!m) return null;
+  const names=[...BOOKS,"Psalms","Song of Songs","Revelations"].map(b=>b.replace(/^[123] /,"")).filter((x,i,a)=>a.indexOf(x)===i).sort((a,b)=>b.length-a.length);
+  const re=new RegExp("(?:(1|2|3|I{1,3}|First|Second|Third)\\s*)?("+names.map(n=>n.replace(/ /g,"\\s+")).join("|")+")\\s*(\\d{1,3})\\s*[:.]\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?","ig");
+  let r; while((r=re.exec(m[1]))){
+    let name=r[2].toLowerCase().replace(/\s+/g," "); name=ALT_BOOKS[name]||name;
+    const pre=r[1]?({i:"1",ii:"2",iii:"3",first:"1",second:"2",third:"3"}[r[1].toLowerCase()]||r[1]):"";
+    const full=(pre?pre+" ":"")+name; const bi=BOOKS.findIndex(b=>b.toLowerCase()===full);
+    if(bi>=0){ const v1=+r[4], v2=r[5]&&+r[5]>v1?+r[5]:null; return {book:bi+1, ch:+r[3], v1, v2}; }
+  }
+  return null;
+}
+async function kjvVerses(book,ch,v1,v2){
+  const G=[5,17,22,39,43,44,58,66], gi=G.findIndex(x=>book<=x), key="KJV-"+gi;
+  if(!cache[key]){ const r=await fetch(`b/${key}.json`); if(!r.ok) throw 0; cache[key]=await r.json(); }
+  const vs=[...(cache[key][book][ch-1]||[])]; if(!vs.length) throw 0;
+  if(book===19 && v1===1) vs[0]=vs[0].replace(/^(?:(?:To the chief Musician|A Psalm|A Song|Maschil|Michtam|Shiggaion|A Prayer|Of David|A Praise)[^.]*\.\s*)+/,"");
+  return vs.slice(v1-1, v2||v1).join(" ").trim();
+}
+let fallbackTried=false;
+async function fallbackToday(){
+  if(ON_CLAUDE || fallbackTried) return; fallbackTried=true;
+  const today=dayKey(0);
+  if(verses.some(v=>v.day===today && v.pub) || feedByDay[today]) return;          // already have it
+  if(getToken()===""){ /* friends: only look it up after 5 AM so the night job gets first go */ if(new Date().getHours()<5) return; }
+  let data; try{ data=await jsonp(FALLBACK_FEED); }catch(e){ return; }
+  const [y,m,d]=today.split("-").map(Number), dt=new Date(y,m-1,d);
+  const month=dt.toLocaleDateString("en-US",{month:"long"}).toLowerCase();
+  const pats=[`${d} ${month} ${y}`,`${d}th ${month} ${y}`,`${month} ${d}, ${y}`];
+  const entry=((data&&data.feed&&data.feed.entry)||[]).find(e=>{ const t=((e.title&&e.title.$t)||"").toLowerCase(); return t.includes("open heaven") && !t.includes("teen") && !t.includes("prayer") && pats.some(p=>t.includes(p)); });
+  if(!entry) return;
+  const ref=findMemoriseRef((entry.content&&entry.content.$t)||(entry.summary&&entry.summary.$t)||""); if(!ref) return;
+  let text; try{ text=await kjvVerses(ref.book,ref.ch,ref.v1,ref.v2); }catch(e){ return; }
+  const r=`${BOOKS[ref.book-1]} ${ref.ch}:${ref.v1}${ref.v2?"-"+ref.v2:""} (KJV)`;
+  if(verses.some(v=>v.day===today && v.pub)) return;
+  // show it right away on this phone
+  verses.unshift({id:Date.now(), ref:r, text, day:today, best:null, tries:0, pub:true, auto:true}); persist(); renderList();
+  // on Francisca's phone, also publish it for everyone (unless the night job got there first)
+  if(getToken()){
+    try{ await ghUpdateFeed(feed=>{ if(feed.some(f=>f.d===today && f.type!=="extra")) return feed; feed.unshift({r, t:text, d:today}); return feed; }, `Memory verse: ${r} (from the website backup)`);
+      const t=document.createElement("div"); t.className="toast"; t.innerHTML=`📖 Today's verse <b>${esc(refShort({ref:r}))}</b> was missing, so your phone published it.`; document.body.appendChild(t); setTimeout(()=>t.remove(),6000);
+    }catch(e){}
+  }
+}
 
 /* ---------- share a verse with friends ---------- */
 const b64e = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -1646,7 +1706,7 @@ importFromHash();
 renderRemind();
 renderList();
 renderOwner();
-loadFeed();
+loadFeed().then(()=>setTimeout(fallbackToday, 400));
 </script>
 </body>
 </html>

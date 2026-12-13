@@ -2,10 +2,10 @@ name: Publish daily memory verse
 
 on:
   schedule:
-    # Around midnight in Chicago (06:00 UTC in winter, 05:00 UTC in summer).
-    # A second run two hours later catches days when the verse is posted late.
-    - cron: "5 6 * * *"
-    - cron: "5 8 * * *"
+    # Every 2 hours from about midnight to 4 PM Chicago time (UTC times below, winter).
+    # GitHub sometimes skips a scheduled run, and some days the devotional is posted late,
+    # so later runs try again. Once today's verse is published, the rest finish in seconds.
+    - cron: "5 6,8,10,12,14,16,18,20,22 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

@@ -23,6 +23,9 @@ SOURCES = [
 ]
 
 BOOK_RE = "|".join(sorted({re.escape(b) for b in BOOKS} | {"Psalms", "Song of Songs", "Revelations"}, key=len, reverse=True))
+ONE_CHAPTER = {"Obadiah", "Philemon", "2 John", "3 John", "Jude"}   # cited without a chapter, e.g. "3 John 2"
+# "Book verse" form for one-chapter books (only used when the normal "Book ch:v" form isn't there)
+SHORT_RE = re.compile(r"(?:(1|2|3|I{1,3}|First|Second|Third|1st|2nd|3rd)\s*)?(Obadiah|Philemon|John|Jude)\s+(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?(?!\s*[:.]\s*\d)", re.I)
 REF_RE = re.compile(r"(?:(1|2|3|I{1,3}|First|Second|Third|1st|2nd|3rd)\s*)?(" + BOOK_RE.replace(r"1\ ", "").replace(r"2\ ", "").replace(r"3\ ", "") + r")\s*(\d{1,3})\s*[:.]\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?", re.I)
 
 
@@ -49,12 +52,21 @@ def find_reference(text):
     m = re.search(r"MEMORI[SZ]E\s*[:\-–]?(.{0,400})", t, re.I)
     if not m:
         return None
-    for r in REF_RE.finditer(m.group(1)):
+    # only look at the memory verse itself: stop where the Bible reading starts
+    seg = re.split(r"\b(?:BIBLE\s+)?READ(?:ING)?\s*[:\-–]", m.group(1), maxsplit=1, flags=re.I)[0]
+    found = []
+    for r in REF_RE.finditer(seg):
         bi = book_index(r.group(1), r.group(2))
         if bi is not None:
             v1 = int(r.group(4)); v2 = int(r.group(5)) if r.group(5) else None
-            return (bi, int(r.group(3)), v1, v2 if v2 and v2 > v1 else None)
-    return None
+            found.append((r.start(), (bi, int(r.group(3)), v1, v2 if v2 and v2 > v1 else None)))
+    for r in SHORT_RE.finditer(seg):
+        bi = book_index(r.group(1), r.group(2))
+        if bi is not None and BOOKS[bi] in ONE_CHAPTER:
+            v1 = int(r.group(3)); v2 = int(r.group(4)) if r.group(4) else None
+            found.append((r.start(), (bi, 1, v1, v2 if v2 and v2 > v1 else None)))
+    # the reference usually comes after the verse words, so take the LAST one in the memory-verse part
+    return max(found)[1] if found else None
 
 
 def plain(text):

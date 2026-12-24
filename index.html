@@ -682,7 +682,7 @@ function renderShareBox(){ const el=document.getElementById("shareBoxWrap"); if(
 /* ---------- backup: if GitHub hasn't published today's verse, look it up from the page itself ---------- */
 // Uses openheavens.com.ng's public Blogger feed (JSONP, so it works from any browser). Only the reference
 // is taken from there; the words come from the KJV built into this site.
-const FALLBACK_FEED = "https://www.openheavens.com.ng/feeds/posts/default?alt=json-in-script&max-results=12&callback=";
+const FALLBACK_FEED = "https://www.openheavens.com.ng/feeds/posts/default?alt=json-in-script&max-results=25&q=";   // + "<date>"&callback=
 function jsonp(url, ms=12000){
   return new Promise((res,rej)=>{
     const cb="ohcb"+Date.now().toString(36)+Math.floor(Math.random()*1e4); const sc=document.createElement("script");
@@ -722,9 +722,9 @@ async function fallbackToday(){
   const today=dayKey(0);
   if(verses.some(v=>v.day===today && v.pub) || feedByDay[today]) return;          // already have it
   if(getToken()===""){ /* friends: only look it up after 5 AM so the night job gets first go */ if(new Date().getHours()<5) return; }
-  let data; try{ data=await jsonp(FALLBACK_FEED); }catch(e){ return; }
   const [y,m,d]=today.split("-").map(Number), dt=new Date(y,m-1,d);
   const month=dt.toLocaleDateString("en-US",{month:"long"}).toLowerCase();
+  let data; try{ data=await jsonp(FALLBACK_FEED+encodeURIComponent(`"${d} ${dt.toLocaleDateString("en-US",{month:"long"})} ${y}"`)+"&callback="); }catch(e){ return; }
   const pats=[`${d} ${month} ${y}`,`${d}th ${month} ${y}`,`${month} ${d}, ${y}`];
   const entry=((data&&data.feed&&data.feed.entry)||[]).find(e=>{ const t=((e.title&&e.title.$t)||"").toLowerCase(); return t.includes("open heaven") && !t.includes("teen") && !t.includes("prayer") && pats.some(p=>t.includes(p)); });
   if(!entry) return;

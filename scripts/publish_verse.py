@@ -4,7 +4,7 @@ Runs on GitHub Actions every night. It only reads the verse *reference*
 (e.g. "Psalm 40:2") from two public Open Heavens sites, checks they agree,
 then takes the verse *text* from the public-domain KJV bundled in this repo.
 """
-import datetime, html, json, os, re, sys, urllib.request
+import datetime, html, json, os, re, sys, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
 BOOKS = ["Genesis","Exodus","Leviticus","Numbers","Deuteronomy","Joshua","Judges","Ruth","1 Samuel","2 Samuel","1 Kings","2 Kings","1 Chronicles","2 Chronicles","Ezra","Nehemiah","Esther","Job","Psalm","Proverbs","Ecclesiastes","Song of Solomon","Isaiah","Jeremiah","Lamentations","Ezekiel","Daniel","Hosea","Joel","Amos","Obadiah","Jonah","Micah","Nahum","Habakkuk","Zephaniah","Haggai","Zechariah","Malachi","Matthew","Mark","Luke","John","Acts","Romans","1 Corinthians","2 Corinthians","Galatians","Ephesians","Philippians","Colossians","1 Thessalonians","2 Thessalonians","1 Timothy","2 Timothy","Titus","Philemon","Hebrews","James","1 Peter","2 Peter","1 John","2 John","3 John","Jude","Revelation"]
@@ -16,7 +16,9 @@ ROMAN = {"i": "1", "ii": "2", "iii": "3", "first": "1", "second": "2", "third": 
 SOURCES = [
     ("flatimes.com", "https://flatimes.com/category/open-heavens/feed/"),
     ("flatimes.com", "https://flatimes.com/feed/"),
-    ("openheavens.com.ng", "https://www.openheavens.com.ng/feeds/posts/default?alt=rss&max-results=25"),
+    # The site posts days ahead, so search for the day's post by date first, then fall back to a long list of recent posts.
+    ("openheavens.com.ng", "https://www.openheavens.com.ng/feeds/posts/default?alt=rss&max-results=25&q={q}"),
+    ("openheavens.com.ng", "https://www.openheavens.com.ng/feeds/posts/default?alt=rss&max-results=150"),
     ("openheavensdaily.com", "https://www.openheavensdaily.com/feeds/posts/default?alt=rss&max-results=25"),
     ("openheavensdaily.com", "https://www.openheavensdaily.com/feed/"),
     ("rccgonline.org", "https://rccgonline.org/feed/"),
@@ -108,6 +110,8 @@ def items(feed_xml):
 def reference_from(feed_url, day):
     """Find today's post (title like 'Open Heaven 16 November 2026') in a feed and read its memory verse."""
     pats = [f"{day.day} {day:%B} {day.year}", f"{day.day}th {day:%B} {day.year}", f"{day:%B} {day.day}, {day.year}"]
+    if "{q}" in feed_url:
+        feed_url = feed_url.replace("{q}", urllib.parse.quote(f'"{day.day} {day:%B} {day.year}"'))
     feed = fetch(feed_url)
     for title, body in items(feed):
         tl = title.lower()

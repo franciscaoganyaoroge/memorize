@@ -137,9 +137,9 @@ def ref_str(bi, ch, v1, v2):
 def give_up(msg):
     """Stay quiet on early tries; fail (so GitHub emails Francisca) only on the last try of the day or a manual run."""
     print(msg)
-    hour = datetime.datetime.now(ZoneInfo("America/Chicago")).hour
+    hour = datetime.datetime.now(ZoneInfo("Africa/Lagos")).hour
     manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-    if manual or hour >= 15:
+    if manual or hour >= 21:   # last scheduled try is about 10 PM Nigerian time
         print("Last try for today: please add today's verse on the website.")
         return 1
     print("Will try again in about 2 hours.")
@@ -148,7 +148,9 @@ def give_up(msg):
 
 def main():
     dry = os.environ.get("DRY_RUN") == "1"
-    day = datetime.datetime.now(ZoneInfo("America/Chicago")).date()
+    # Open Heavens is a Nigerian devotional: publish each day's verse by Nigerian date (it's posted there first).
+    # Each phone shows the verse for its own date, so friends in Chicago still get it on their day.
+    day = datetime.datetime.now(ZoneInfo("Africa/Lagos")).date()
     if os.environ.get("FOR_DATE"):
         day = datetime.date.fromisoformat(os.environ["FOR_DATE"])
     d = day.isoformat()

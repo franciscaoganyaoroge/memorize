@@ -115,7 +115,10 @@ def reference_from(feed_url, day):
     feed = fetch(feed_url)
     for title, body in items(feed):
         tl = title.lower()
-        if "open heaven" in tl and "teen" not in tl and "prayer" not in tl and any(p.lower() in tl for p in pats):
+        # skip the separate Teens and "Prayer Points On Open Heavens" posts, but NOT devotionals whose topic
+        # mentions prayer (e.g. "Prayers For 2027")
+        skip = "teen" in tl or "prayer point" in tl or tl.startswith("prayer") or "declaration" in tl
+        if "open heaven" in tl and not skip and any(p.lower() in tl for p in pats):
             ref = find_reference(body)
             if ref:
                 topic = title.split("–")[-1].split(" - ")[-1].strip()
